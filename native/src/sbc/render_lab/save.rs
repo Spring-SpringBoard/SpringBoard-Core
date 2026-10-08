@@ -218,10 +218,10 @@ pub(crate) fn write(request: &SaveRequest, folders: &[PathBuf]) -> Result<String
             })?;
         said.push(match before {
             None => format!("{} (new, {} lines)", file.path, file.text.lines().count()),
-            Some(before) => {
-                let (removed, added) = lines_changed(&before, &file.text);
-                format!("{} (-{removed} +{added} lines)", file.path)
-            }
+            Some(before) => match lines_changed(&before, &file.text) {
+                (0, 0) => format!("{} (unchanged)", file.path),
+                (removed, added) => format!("{} (-{removed} +{added} lines)", file.path),
+            },
         });
     }
     let what = if request.effect.is_empty() {
