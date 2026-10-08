@@ -9,6 +9,8 @@ use crate::sbc::sbc::SBC;
 
 use super::catalogue::{Capabilities, State};
 use super::parts::Parts;
+use super::protocol;
+use super::save::{self, SaveRequest};
 
 inventory::submit! { ModelFactory { make: |_iface| Box::new(RendererModel::default()) } }
 inventory::submit! { MessageHandler { tag: "renderLab", handler: receive } }
@@ -25,6 +27,8 @@ pub(crate) struct RendererModel {
     asked_at: Option<Instant>,
     /// A reply arriving in parts.
     pub(super) parts: Parts,
+    /// The account of the last save, kept across replies.
+    saved: Option<String>,
 }
 
 /// Interval between unanswered capability requests: short while the game may still be
@@ -93,9 +97,17 @@ impl RendererModel {
         }
     }
 
+    /// The status line says what the last save did until the next one.
+    fn note_saved(&mut self, said: String) {
+        self.saved = Some(said);
+        self.state.saved = self.saved.clone();
+        self.state_revision += 1;
+    }
+
     fn take_state(&mut self, data: serde_json::Value) {
         match serde_json::from_value::<State>(data) {
-            Ok(state) => {
+            Ok(mut state) => {
+                state.saved = self.saved.clone();
                 self.state = state;
                 self.state_revision += 1;
             }
@@ -105,6 +117,19 @@ impl RendererModel {
 }
 
 fn receive(sbc: &mut SBC, data: serde_json::Value) {
+    if data.get("kind").and_then(|kind| kind.as_str()) == Some("save") {
+        let written = serde_json::from_value::<SaveRequest>(data)
+            .map_err(|err| format!("not a save request: {err}"))
+            .and_then(|request| save::write(&request, &save::game_folders(&save::data_dirs())));
+        let said = match &written {
+            Ok(said) => said.clone(),
+            Err(why) => format!("not saved: {why}"),
+        };
+        log::info!("renderLab: {said}");
+        sbc.model::<RendererModel>().note_saved(said);
+        protocol::saved(sbc.interface(), written.is_ok());
+        return;
+    }
     sbc.model::<RendererModel>().receive(data);
 }
 

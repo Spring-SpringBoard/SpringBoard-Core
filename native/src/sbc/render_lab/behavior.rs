@@ -89,6 +89,12 @@ impl Behavior for LabBehavior {
                     protocol::set(engine, &control, &FieldValue::Number(1.0));
                     return Outcome::default();
                 }
+                if model.control(&control).is_some_and(|spec| spec.is_text()) {
+                    if let FieldValue::Text(text) = &value {
+                        protocol::text(engine, &control, text);
+                    }
+                    return Outcome::default();
+                }
                 let value = if let (Some(spec), FieldValue::Text(name)) =
                     (model.control(&control), &value)
                 {

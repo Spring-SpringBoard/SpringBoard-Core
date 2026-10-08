@@ -26,6 +26,16 @@ pub(crate) fn set(engine: &NativeInterfaceRef, id: &str, value: &FieldValue) {
     send(engine, &format!("set {id} {word}"));
 }
 
+/// A line typed into a text control.
+pub(crate) fn text(engine: &NativeInterfaceRef, id: &str, text: &str) {
+    send(engine, &format!("text {id} {}", text.trim()));
+}
+
+/// Whether the files a save asked for were written.
+pub(crate) fn saved(engine: &NativeInterfaceRef, ok: bool) {
+    send(engine, &format!("saved {}", u8::from(ok)));
+}
+
 pub(crate) fn view(engine: &NativeInterfaceRef, id: &str) {
     send(engine, &format!("view {id}"));
 }

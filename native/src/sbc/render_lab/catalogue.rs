@@ -41,6 +41,11 @@ impl ControlSpec {
     pub fn is_button(&self) -> bool {
         self.kind == "button"
     }
+
+    /// A line of text, sent when typed; the renderer shows nothing back.
+    pub fn is_text(&self) -> bool {
+        self.kind == "text"
+    }
 }
 
 /// The panel a category or scene goes to when it names none.
@@ -159,4 +164,7 @@ pub(crate) struct State {
     /// A line the renderer wants read: a mistake in a file it loads, for one.
     #[serde(default)]
     pub note: Option<String>,
+    /// What the editor last wrote for the renderer (effect files), or why it could not.
+    #[serde(skip)]
+    pub saved: Option<String>,
 }

@@ -6,6 +6,7 @@ mod panel;
 mod parts;
 mod protocol;
 mod renderer;
+mod save;
 
 use spring_native::prelude::NativeInterfaceRef;
 

@@ -4,10 +4,13 @@ use spring_native::prelude::Error;
 use spring_native::{RmlDataModel, RmlDataVariable};
 
 use crate::sbc::panels::field::{Field, FieldValue};
-use crate::sbc::panels::fields::{BooleanField, ButtonField, ChoiceField, NumericField};
+use crate::sbc::panels::fields::{
+    BooleanField, ButtonField, ChoiceField, NumericField, StringField,
+};
 use crate::sbc::panels::runtime::{EditorModel, FieldMut, FieldRef};
 
 use super::catalogue::{Capabilities, ControlSpec, State, RENDER_PANEL};
+use super::panel::AUTHOR_PANEL;
 
 pub(crate) const NONE: &str = "None";
 pub(crate) const VIEW_FIELD: &str = "debugView";
@@ -81,6 +84,9 @@ fn control_field(control: &ControlSpec) -> Box<dyn Field> {
     let name = field_name(&control.id);
     if control.is_button() {
         return Box::new(ButtonField::new(&name, &control.name).with_tooltip(&control.what));
+    }
+    if control.is_text() {
+        return Box::new(StringField::new(&name, &control.name, "").with_tooltip(&control.what));
     }
     if control.is_switch() {
         let on = control.value.as_bool().unwrap_or(true);
@@ -265,11 +271,12 @@ impl LabModel {
                 // The user's hand is on it: the reply describes a value already passed.
                 _ if entry.field.interacting() => {}
                 Role::Control(id) => {
-                    // A button keeps nothing to show; setting it would press it.
+                    // A button keeps nothing to show; setting it would press it. A text control
+                    // keeps what was typed.
                     if capabilities
                         .controls
                         .iter()
-                        .any(|c| c.id == *id && c.is_button())
+                        .any(|c| c.id == *id && (c.is_button() || c.is_text()))
                     {
                         continue;
                     }
@@ -338,11 +345,19 @@ impl LabModel {
         if let Some(scene) = &state.scene {
             parts.push(format!("scene {scene}"));
         }
-        let line = parts.join(", ");
-        match state.note.as_deref().filter(|note| !note.is_empty()) {
-            Some(note) => format!("{line} — {note}"),
-            None => line,
+        let mut line = parts.join(", ");
+        if let Some(note) = state.note.as_deref().filter(|note| !note.is_empty()) {
+            line = format!("{line} — {note}");
         }
+        // Said where saving is done.
+        if let Some(saved) = state
+            .saved
+            .as_deref()
+            .filter(|_| self.panel == AUTHOR_PANEL)
+        {
+            line = format!("{line} — {saved}");
+        }
+        line
     }
 
     /// What the scene chosen in the list shows, if it says.
@@ -692,6 +707,38 @@ mod tests {
             .collect();
         assert!(laid.contains(&replay));
         assert!(!laid.contains(&model.id_of("ctl_stage_frame").unwrap()));
+    }
+
+    #[test]
+    fn a_text_control_keeps_what_was_typed_and_the_author_status_says_what_was_saved() {
+        let capabilities: Capabilities = serde_json::from_value(serde_json::json!({
+            "controls": [
+                {"id":"fx.save_name", "name":"Save as name", "category":"author", "kind":"text", "value":false}
+            ],
+            "categories": [{"id":"author", "name":"Author", "panels":["author"]}]
+        }))
+        .unwrap();
+        let mut model = LabModel::for_panel("author");
+        model.build(&capabilities, 1);
+        let name = model.id_of("ctl_fx_save_name").unwrap();
+        assert_eq!(model.value(name), FieldValue::Text(String::new()));
+        model.entries[name]
+            .field
+            .set_value(&FieldValue::Text("impact_big".into()));
+        let mut state: State = serde_json::from_value(serde_json::json!({
+            "values":{"fx.save_name":0}
+        }))
+        .unwrap();
+        state.saved = Some("saved `impact`: fx/effects/impact.lua (-2 +2 lines)".into());
+        model.take_state(&state, 2);
+        assert_eq!(model.value(name), FieldValue::Text("impact_big".into()));
+        assert!(model
+            .status()
+            .ends_with("— saved `impact`: fx/effects/impact.lua (-2 +2 lines)"));
+        let mut render = LabModel::for_panel("render");
+        render.build(&capabilities, 1);
+        render.take_state(&state, 2);
+        assert!(!render.status().contains("saved"));
     }
 
     #[test]
