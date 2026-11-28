@@ -174,25 +174,10 @@ void main(void)
 end
 
 function TextureManager:GenerateMapTextures()
-    Log.Debug("Generating textures...")
-    local oldMapTexture = self:createMapTexture(true, true)
-
-    for i = 0, math.floor(Game.mapSizeX / self.TEXTURE_SIZE) do
-        self.mapFBOTextures[i] = {}
-        for j = 0, math.floor(Game.mapSizeZ / self.TEXTURE_SIZE) do
-            local mapTexture = self:createMapTexture()
-
-            Spring.GetMapSquareTexture(i, j, 0, oldMapTexture)
-            gfx.Blit(oldMapTexture, mapTexture)
-            --gl.GenerateMipmap(mapTexture)
-
-            self.mapFBOTextures[i][j] = {
-                texture = mapTexture,
-                dirty = false,
-            }
-            Spring.SetMapSquareTexture(i, j, mapTexture)
-        end
-    end
+    -- Each map square gets its editable copy when it is first painted (`MapSquareTexture`), not
+    -- here: a copy is 4 MiB of video memory per 1024-elmo square whether or not anything is ever
+    -- painted, 4.3 GiB on a 64x64 map.
+    self.mapFBOTextures = {}
 
     self.shadingTextures = {}
     for name, texDef in pairs(self.shadingTextureDefs) do
@@ -203,6 +188,30 @@ function TextureManager:GenerateMapTextures()
     end
 
 --      self:SetupShader()
+end
+
+-- The editable copy of map square (i, j), made on first use: the engine's square texture is
+-- copied into an FBO texture, which then replaces it on the map.
+function TextureManager:MapSquareTexture(i, j)
+    local column = self.mapFBOTextures[i]
+    if column == nil then
+        column = {}
+        self.mapFBOTextures[i] = column
+    end
+    local textureObj = column[j]
+    if textureObj == nil then
+        self.squareCopyTexture = self.squareCopyTexture or self:createMapTexture(true, true)
+        local mapTexture = self:createMapTexture()
+        Spring.GetMapSquareTexture(i, j, 0, self.squareCopyTexture)
+        gfx.Blit(self.squareCopyTexture, mapTexture)
+        textureObj = {
+            texture = mapTexture,
+            dirty = false,
+        }
+        column[j] = textureObj
+        Spring.SetMapSquareTexture(i, j, mapTexture)
+    end
+    return textureObj
 end
 
 function TextureManager:ResetShadingTexture(name)
@@ -376,7 +385,7 @@ end
 
 function TextureManager:getMapTexture(x, z)
     local i, j = math.floor(x / self.TEXTURE_SIZE), math.floor(z / self.TEXTURE_SIZE)
-    return self.mapFBOTextures[i][j]
+    return self:MapSquareTexture(i, j)
 end
 
 -- automatically pushes textures on the undo stack
@@ -395,7 +404,7 @@ function TextureManager:getMapTextures(startX, startZ, endX, endZ)
         for j = j1, j2 do
             self:__SetActiveMapTexture(i, j)
             table.insert(textures, {
-                renderTexture = self.mapFBOTextures[i][j],
+                renderTexture = self:MapSquareTexture(i, j),
                 x = startX - i,
                 y = startZ - j
             })
@@ -463,7 +472,7 @@ function TextureManager:GetTexture(name)
 end
 
 function TextureManager:__SetActiveMapTexture(i, j)
-    local mapTexture = self.mapFBOTextures[i][j]
+    local mapTexture = self:MapSquareTexture(i, j)
     self.activeDrawing:SetActiveTexture(mapTexture)
 end
 
